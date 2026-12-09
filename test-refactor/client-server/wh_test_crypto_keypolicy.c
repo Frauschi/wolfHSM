@@ -66,6 +66,8 @@ static int _whTest_CryptoKeyUsagePolicies(whClientContext* client)
     whKeyId  keyId          = WH_KEYID_ERASED;
 
     (void)ciphertext;
+    (void)keyLen;
+    (void)keyId;
 
     ret = wc_InitRng_ex(rng, NULL, devId);
     if (ret != 0) {
