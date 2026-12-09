@@ -77,6 +77,12 @@ jobs:
       if: matrix.group == 'pq-dma'
       run: cd test-refactor/posix && make clean && make -j DMA=1 ASAN=1 WOLFSSL_DIR=../../wolfssl && make run
 
+    # Build and test DMA with a 1280-byte comm buffer, large payloads over
+    # DMA only
+    - name: Build and test refactor DMA small comm buffer ASAN
+      if: matrix.group == 'pq-dma'
+      run: cd test-refactor/posix && make clean && make -j DMA=1 SMALL_COMM=1 ASAN=1 WOLFSSL_DIR=../../wolfssl && make run
+
     # Build and test DMA with non-coherent client caches (wolfCrypt DMA refused),
     # aborting on DMA output buffers that are not aligned and padded, with the
     # custom DMA client copy callback support compiled in.

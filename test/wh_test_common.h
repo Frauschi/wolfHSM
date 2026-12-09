@@ -101,6 +101,16 @@
 #define WH_TEST_DMA_MODE_CNT 1
 #endif
 
+/* Large PQC payloads skip the standard path under LARGE_DATA_DMA_ONLY */
+#ifdef WOLFHSM_CFG_TEST_CLIENT_LARGE_DATA_DMA_ONLY
+#if WH_TEST_DMA_MODE_CNT < 2
+#error "WOLFHSM_CFG_TEST_CLIENT_LARGE_DATA_DMA_ONLY requires client DMA mode"
+#endif
+#define WH_TEST_LARGE_DMA_MODE_FIRST 1
+#else
+#define WH_TEST_LARGE_DMA_MODE_FIRST 0
+#endif
+
 /*
  * Helper macro for test error propagation
  * Mimics "assert" semantics by evaluating the "statement" argument, and if not

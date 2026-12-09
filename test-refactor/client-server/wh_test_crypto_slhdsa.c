@@ -51,10 +51,13 @@
 
 #ifdef WOLFSSL_HAVE_SLHDSA
 
-#if defined(WOLFSSL_SLHDSA_PARAM_128S) && !defined(WOLFSSL_SLHDSA_VERIFY_ONLY)
+#if defined(WOLFSSL_SLHDSA_PARAM_128S) &&  \
+    !defined(WOLFSSL_SLHDSA_VERIFY_ONLY) && \
+    !defined(WOLFHSM_CFG_TEST_CLIENT_LARGE_DATA_DMA_ONLY)
 #define WH_TEST_SLHDSA_COMM_PARAM SLHDSA_SHAKE128S
 #define WH_TEST_SLHDSA_COMM_SIG_LEN WC_SLHDSA_SHAKE128S_SIG_LEN
-#endif /* WOLFSSL_SLHDSA_PARAM_128S && !WOLFSSL_SLHDSA_VERIFY_ONLY */
+#endif /* WOLFSSL_SLHDSA_PARAM_128S && !WOLFSSL_SLHDSA_VERIFY_ONLY && \
+          !WOLFHSM_CFG_TEST_CLIENT_LARGE_DATA_DMA_ONLY */
 
 #if defined(WOLFSSL_SLHDSA_PARAM_128F) && !defined(WOLFSSL_SLHDSA_VERIFY_ONLY)
 #define WH_TEST_SLHDSA_FAST_PARAM SLHDSA_SHAKE128F
@@ -65,10 +68,10 @@
 #if defined(WH_TEST_SLHDSA_FAST_PARAM)
 #define WH_TEST_SLHDSA_DMA_PARAM WH_TEST_SLHDSA_FAST_PARAM
 #define WH_TEST_SLHDSA_DMA_SIG_LEN WH_TEST_SLHDSA_FAST_SIG_LEN
-#elif defined(WH_TEST_SLHDSA_COMM_PARAM)
-#define WH_TEST_SLHDSA_DMA_PARAM WH_TEST_SLHDSA_COMM_PARAM
-#define WH_TEST_SLHDSA_DMA_SIG_LEN WH_TEST_SLHDSA_COMM_SIG_LEN
-#endif /* WH_TEST_SLHDSA_FAST_PARAM || WH_TEST_SLHDSA_COMM_PARAM */
+#elif defined(WOLFSSL_SLHDSA_PARAM_128S) && !defined(WOLFSSL_SLHDSA_VERIFY_ONLY)
+#define WH_TEST_SLHDSA_DMA_PARAM SLHDSA_SHAKE128S
+#define WH_TEST_SLHDSA_DMA_SIG_LEN WC_SLHDSA_SHAKE128S_SIG_LEN
+#endif /* WH_TEST_SLHDSA_FAST_PARAM || 128S */
 
 /* No verify-only exclusion: the KAT is all a verify-only build can run */
 #if defined(WOLFSSL_SLHDSA_PARAM_128S)
@@ -3011,13 +3014,13 @@ int whTest_Crypto_SlhDsa(whClientContext* ctx)
     int i;
 
     /* Verify the vector in each DMA mode the build offers */
-    for (i = 0; i < WH_TEST_DMA_MODE_CNT; i++) {
+    for (i = WH_TEST_LARGE_DMA_MODE_FIRST; i < WH_TEST_DMA_MODE_CNT; i++) {
         (void)wh_Client_SetDmaMode(ctx, i);
         WH_TEST_RETURN_ON_FAIL(
             _whTest_CryptoSlhDsaVerifyKat(WH_CLIENT_DEVID(ctx)));
         WH_TEST_RETURN_ON_FAIL(_whTest_CryptoSlhDsaVerifyKatCached(ctx));
     }
-    (void)wh_Client_SetDmaMode(ctx, 0);
+    (void)wh_Client_SetDmaMode(ctx, WH_TEST_LARGE_DMA_MODE_FIRST);
 #ifdef WOLFSSL_SLHDSA_VERIFY_ONLY
     WH_TEST_RETURN_ON_FAIL(_whTest_CryptoSlhDsaNoSign(ctx));
 #else
@@ -3065,7 +3068,7 @@ int whTest_Crypto_SlhDsa(whClientContext* ctx)
     WH_TEST_RETURN_ON_FAIL(_whTest_CryptoMlDsaSeedKeyGenDeclined(ctx));
 #endif /* WOLFSSL_HAVE_MLDSA */
 
-    (void)ctx;
+    (void)wh_Client_SetDmaMode(ctx, 0);
 #if !defined(WH_TEST_SLHDSA_COMM_PARAM) && \
     !defined(WH_TEST_SLHDSA_FAST_PARAM) && !defined(WH_TEST_SLHDSA_KAT_PARAM)
     /* Nothing above was built, so report that rather than a pass. */

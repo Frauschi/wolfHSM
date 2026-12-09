@@ -139,6 +139,20 @@ ifeq ($(DMA_CUSTOM_COPY),1)
     DEF += -DWOLFHSM_CFG_DMA_CUSTOM_CLIENT_COPY
 endif
 
+# Comm buffer too small for the large non-DMA payloads (requires DMA=1)
+ifeq ($(SMALL_COMM),1)
+    ifneq ($(DMA),1)
+        $(error "SMALL_COMM=1 requires DMA=1 to be set")
+    endif
+    ifeq ($(DMA_ALIGNED_PADDED_OUTPUT),1)
+        $(error "SMALL_COMM=1 does not support DMA_ALIGNED_PADDED_OUTPUT=1")
+    endif
+    ifeq ($(TESTWOLFCRYPT),1)
+        $(error "SMALL_COMM=1 does not support TESTWOLFCRYPT=1")
+    endif
+    DEF += -DWOLFHSM_CFG_TEST_SMALL_COMM
+endif
+
 # Abort on DMA output buffers that are not aligned and padded (requires
 # DMA_ALIGNED_PADDED_OUTPUT=1; padding is only checked with ASAN=1). The large
 # alignment keeps a buffer missing WH_DMA_ALIGNED from being aligned by luck.
