@@ -166,6 +166,13 @@ extern "C" {
 #define WOLFSSL_NO_ML_DSA_87
 #endif
 
+/* SLH-DSA Options */
+#define WOLFSSL_HAVE_SLHDSA
+/* 192f and 256f signatures exceed the POSIX DMA heap's largest bucket;
+ * 192s and 256s stay off to keep the run short */
+#define WOLFSSL_SLHDSA_PARAM_NO_192
+#define WOLFSSL_SLHDSA_PARAM_NO_256
+
 /* ML-KEM Options */
 #define WOLFSSL_HAVE_MLKEM
 
