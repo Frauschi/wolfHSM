@@ -752,6 +752,49 @@ static int _whTest_CryptoCmacNullInput(whClientContext* ctx, int devId)
     return ret;
 }
 
+/* An inline key that is not an AES key size gets BADARGS from the server */
+static int _whTest_CryptoCmacBadKeyLen(whClientContext* ctx, int devId)
+{
+    int        ret;
+    Cmac       cmac[1];
+    uint8_t    tag[AES_BLOCK_SIZE];
+    uint32_t   outSz                 = sizeof(tag);
+    const byte key[AES_128_KEY_SIZE] = {0};
+    const byte msg[AES_BLOCK_SIZE]   = {0};
+
+    ret = wc_InitCmac_ex(cmac, NULL, 0, WC_CMAC_AES, NULL, NULL, devId);
+    if (ret == 0) {
+        ret = wh_Client_Cmac(ctx, cmac, WC_CMAC_AES, key, sizeof(key) - 1, msg,
+                             sizeof(msg), tag, &outSz);
+        if (ret != WH_ERROR_BADARGS) {
+            WH_ERROR_PRINT("CMAC: 15-byte key returned %d (want BADARGS)\n",
+                           ret);
+            return -1;
+        }
+        ret = 0;
+    }
+#ifdef WOLFHSM_CFG_DMA
+    if (ret == 0) {
+        ret = wc_InitCmac_ex(cmac, NULL, 0, WC_CMAC_AES, NULL, NULL, devId);
+    }
+    if (ret == 0) {
+        outSz = sizeof(tag);
+        ret   = wh_Client_CmacDma(ctx, cmac, WC_CMAC_AES, key, sizeof(key) - 1,
+                                  msg, sizeof(msg), tag, &outSz);
+        if (ret != WH_ERROR_BADARGS) {
+            WH_ERROR_PRINT(
+                "CMAC DMA: 15-byte key returned %d (want BADARGS)\n", ret);
+            return -1;
+        }
+        ret = 0;
+    }
+#endif
+    if (ret != 0) {
+        WH_ERROR_PRINT("CMAC: bad key length test init failed %d\n", ret);
+    }
+    return ret;
+}
+
 int whTest_Crypto_Cmac(whClientContext* ctx)
 {
     int i;
@@ -774,6 +817,9 @@ int whTest_Crypto_Cmac(whClientContext* ctx)
 #endif
     }
     (void)wh_Client_SetDmaMode(ctx, 0);
+    /* Calls the normal and DMA client APIs directly, so once is enough */
+    WH_TEST_RETURN_ON_FAIL(
+        _whTest_CryptoCmacBadKeyLen(ctx, WH_CLIENT_DEVID(ctx)));
     return 0;
 }
 #endif /* WOLFSSL_CMAC && !NO_AES && WOLFSSL_AES_DIRECT */
