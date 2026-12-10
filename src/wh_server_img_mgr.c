@@ -403,6 +403,8 @@ int wh_Server_ImgMgrVerifyMethodAesCmac(whServerImgMgrContext*   context,
                               (word32)img->size, key, (word32)keySz, NULL,
                               context->server->devId);
 #endif
+    /* A crypto callback answering the verify skips the wipe in wolfCrypt */
+    wc_ForceZero(&cmac, sizeof(cmac));
     if (ret != 0) {
         return ret;
     }
