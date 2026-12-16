@@ -349,6 +349,7 @@ int whTest_CertEraseCannotReachNonCert(whServerContext* ctx)
     return 0;
 }
 
+#ifndef WOLFHSM_CFG_TEST_CLIENT_LARGE_DATA_DMA_ONLY
 /* Issue a client READTRUSTED request for `id` and return the response rc. */
 static int32_t _certReadRc(whServerContext* server, uint16_t magic, whNvmId id,
                            uint8_t* req_packet, uint8_t* resp_packet)
@@ -435,6 +436,7 @@ int whTest_CertPerClientIsolation(whServerContext* ctx)
 
     return 0;
 }
+#endif /* !WOLFHSM_CFG_TEST_CLIENT_LARGE_DATA_DMA_ONLY */
 
 #ifdef WOLFHSM_CFG_CERTIFICATE_VERIFY_CACHE_FULLCHAIN
 /* Counts verify-callback invocations for the full-chain cache test */

@@ -61,6 +61,10 @@
     defined(HAVE_ECC_KEY_EXPORT) && defined(USE_CERT_BUFFERS_256)
 
 #define WH_TEST_EXPORT_KEY_ID ((whKeyId)0x7E)
+/* Largest DER the server stages in the comm buffer */
+#define WH_TEST_EXPORT_STAGE_MAX \
+    (WOLFHSM_CFG_COMM_DATA_LEN - \
+     sizeof(whMessageKeystore_ExportPublicDmaResponse))
 #define WH_TEST_PUB_DER_MAX 128
 
 #if defined(WOLFSSL_HAVE_MLDSA) && defined(WOLFSSL_MLDSA_PUBLIC_KEY) && \
@@ -73,8 +77,9 @@
 #endif
 
 static uint8_t _respPacket[WOLFHSM_CFG_COMM_DATA_LEN];
-/* Larger than the comm buffer, so the server encodes straight into it */
-static uint8_t _clientBuf[WOLFHSM_CFG_COMM_DATA_LEN + 64];
+/* Larger than the comm buffer and every public DER, so the server encodes
+ * straight into it */
+static uint8_t _clientBuf[WOLFHSM_CFG_COMM_DATA_LEN + 4096];
 /* WRITE_PRE maps _clientBuf here, as a port translating addresses would */
 static uint8_t _mappedBuf[sizeof(_clientBuf)];
 
@@ -179,6 +184,17 @@ static int _whTest_ExportPublicDmaDirect(whServerContext* server, uint16_t algo,
     for (i = 0; i < pubDerSz; i++) {
         WH_TEST_ASSERT_RETURN(_clientBuf[i] == 0);
     }
+
+    /* One byte short gets NOSPACE on the staged or the direct path */
+    _mappedBuf[pubDerSz - 1] = (uint8_t)~pubDer[pubDerSz - 1];
+    WH_TEST_ASSERT_RETURN(_ExportPublicDma(server, algo, (uintptr_t)_clientBuf,
+                                           pubDerSz - 1,
+                                           &resp) == WH_ERROR_NOSPACE);
+    WH_TEST_ASSERT_RETURN(_mappedBuf[pubDerSz - 1] ==
+                          (uint8_t)~pubDer[pubDerSz - 1]);
+    WH_TEST_ASSERT_RETURN(
+        _lastWritePreLen ==
+        ((pubDerSz - 1 > WH_TEST_EXPORT_STAGE_MAX) ? pubDerSz - 1 : 0));
     return 0;
 }
 
