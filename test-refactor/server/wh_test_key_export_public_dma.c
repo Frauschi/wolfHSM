@@ -39,6 +39,13 @@
 #include "wolfssl/wolfcrypt/settings.h"
 #include "wolfssl/wolfcrypt/types.h"
 #include "wolfssl/wolfcrypt/ecc.h"
+#include "wolfssl/wolfcrypt/random.h"
+#ifdef WOLFSSL_HAVE_MLDSA
+#include "wolfssl/wolfcrypt/dilithium.h"
+#endif
+#ifdef WOLFSSL_HAVE_MLKEM
+#include "wolfssl/wolfcrypt/wc_mlkem.h"
+#endif
 #include "wolfssl/wolfcrypt/asn_public.h"
 #include "wolfssl/certs_test.h"
 #include "wolfhsm/wh_message_keystore.h"
@@ -55,6 +62,15 @@
 
 #define WH_TEST_EXPORT_KEY_ID ((whKeyId)0x7E)
 #define WH_TEST_PUB_DER_MAX 128
+
+#if defined(WOLFSSL_HAVE_MLDSA) && defined(WOLFSSL_MLDSA_PUBLIC_KEY) && \
+    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && !defined(WOLFSSL_NO_ML_DSA_87)
+#define WH_TEST_EXPORT_MLDSA
+#endif
+#if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) && \
+    !defined(WOLFSSL_NO_ML_KEM_1024)
+#define WH_TEST_EXPORT_MLKEM
+#endif
 
 static uint8_t _respPacket[WOLFHSM_CFG_COMM_DATA_LEN];
 /* Larger than the comm buffer, so the server encodes straight into it */
@@ -119,7 +135,8 @@ static int _CacheEccKey(whServerContext* server, uint8_t* pubDer,
     return ret;
 }
 
-static int _ExportPublicDma(whServerContext* server, uint64_t addr, uint64_t sz,
+static int _ExportPublicDma(whServerContext* server, uint16_t algo,
+                            uint64_t addr, uint64_t sz,
                             whMessageKeystore_ExportPublicDmaResponse* resp)
 {
     whMessageKeystore_ExportPublicDmaRequest req;
@@ -130,7 +147,7 @@ static int _ExportPublicDma(whServerContext* server, uint64_t addr, uint64_t sz,
     req.key.addr = addr;
     req.key.sz   = sz;
     req.id       = WH_TEST_EXPORT_KEY_ID;
-    req.algo     = WH_KEY_ALGO_ECC;
+    req.algo     = algo;
 
     _lastWritePreLen  = 0;
     _lastWritePostLen = 0;
@@ -145,7 +162,7 @@ static int _ExportPublicDma(whServerContext* server, uint64_t addr, uint64_t sz,
     return ret;
 }
 
-static int _whTest_ExportPublicDmaDirect(whServerContext* server,
+static int _whTest_ExportPublicDmaDirect(whServerContext* server, uint16_t algo,
                                          const uint8_t* pubDer, word32 pubDerSz)
 {
     whMessageKeystore_ExportPublicDmaResponse resp;
@@ -153,7 +170,7 @@ static int _whTest_ExportPublicDmaDirect(whServerContext* server,
 
     memset(_clientBuf, 0, sizeof(_clientBuf));
     memset(_mappedBuf, 0, sizeof(_mappedBuf));
-    WH_TEST_RETURN_ON_FAIL(_ExportPublicDma(server, (uintptr_t)_clientBuf,
+    WH_TEST_RETURN_ON_FAIL(_ExportPublicDma(server, algo, (uintptr_t)_clientBuf,
                                             sizeof(_clientBuf), &resp));
     WH_TEST_ASSERT_RETURN(_lastWritePreLen == sizeof(_clientBuf));
     WH_TEST_ASSERT_RETURN(_lastWritePostLen == sizeof(_clientBuf));
@@ -169,7 +186,8 @@ static int _whTest_ExportPublicDmaNullAddr(whServerContext* server)
 {
     whMessageKeystore_ExportPublicDmaResponse resp;
 
-    WH_TEST_ASSERT_RETURN(_ExportPublicDma(server, 0, sizeof(_clientBuf),
+    WH_TEST_ASSERT_RETURN(_ExportPublicDma(server, WH_KEY_ALGO_ECC, 0,
+                                           sizeof(_clientBuf),
                                            &resp) == WH_ERROR_BADARGS);
     WH_TEST_ASSERT_RETURN(_lastWritePostLen == sizeof(_clientBuf));
     return 0;
@@ -183,8 +201,8 @@ static int _whTest_ExportPublicDmaCbFails(whServerContext* server,
     int                                       ret;
 
     _failWriteOper = (int)oper;
-    ret = _ExportPublicDma(server, (uintptr_t)_clientBuf, sizeof(_clientBuf),
-                           &resp);
+    ret = _ExportPublicDma(server, WH_KEY_ALGO_ECC, (uintptr_t)_clientBuf,
+                           sizeof(_clientBuf), &resp);
     _failWriteOper = -1;
 
     WH_TEST_ASSERT_RETURN(ret == WH_ERROR_ACCESS);
@@ -193,6 +211,74 @@ static int _whTest_ExportPublicDmaCbFails(whServerContext* server,
     WH_TEST_ASSERT_RETURN(resp.dmaAddrStatus.badAddr.sz == sizeof(_clientBuf));
     return 0;
 }
+
+#ifdef WH_TEST_EXPORT_MLDSA
+static int _whTest_ExportPublicDmaMlDsa(whServerContext* server, WC_RNG* rng)
+{
+    static uint8_t pubDer[MLDSA_MAX_PUB_KEY_DER_SIZE];
+    wc_MlDsaKey    key[1];
+    word32         pubDerSz = 0;
+    int            ret;
+
+    ret = wc_MlDsaKey_Init(key, NULL, INVALID_DEVID);
+    if (ret == 0) {
+        ret = wc_MlDsaKey_SetParams(key, WC_ML_DSA_87);
+        if (ret == 0) {
+            ret = wc_MlDsaKey_MakeKey(key, rng);
+        }
+        if (ret == 0) {
+            ret = wc_MlDsaKey_PublicKeyToDer(key, pubDer, sizeof(pubDer), 1);
+            if (ret > 0) {
+                pubDerSz = (word32)ret;
+                ret      = 0;
+            }
+        }
+        if (ret == 0) {
+            ret = wh_Server_MlDsaKeyCacheImport(
+                server, key, _ServerKeyId(server), WH_NVM_FLAGS_NONE, 0, NULL);
+        }
+        if (ret == 0) {
+            ret = _whTest_ExportPublicDmaDirect(server, WH_KEY_ALGO_MLDSA,
+                                                pubDer, pubDerSz);
+        }
+        wc_MlDsaKey_Free(key);
+    }
+    (void)wh_Server_KeystoreEvictKey(server, _ServerKeyId(server));
+    return ret;
+}
+#endif /* WH_TEST_EXPORT_MLDSA */
+
+#ifdef WH_TEST_EXPORT_MLKEM
+static int _whTest_ExportPublicDmaMlKem(whServerContext* server, WC_RNG* rng)
+{
+    static uint8_t pub[WC_ML_KEM_MAX_PUBLIC_KEY_SIZE];
+    MlKemKey       key[1];
+    word32         pubSz = 0;
+    int            ret;
+
+    ret = wc_MlKemKey_Init(key, WC_ML_KEM_1024, NULL, INVALID_DEVID);
+    if (ret == 0) {
+        ret = wc_MlKemKey_MakeKey(key, rng);
+        if (ret == 0) {
+            ret = wc_MlKemKey_PublicKeySize(key, &pubSz);
+        }
+        if (ret == 0) {
+            ret = wc_MlKemKey_EncodePublicKey(key, pub, pubSz);
+        }
+        if (ret == 0) {
+            ret = wh_Server_MlKemKeyCacheImport(
+                server, key, _ServerKeyId(server), WH_NVM_FLAGS_NONE, 0, NULL);
+        }
+        if (ret == 0) {
+            ret = _whTest_ExportPublicDmaDirect(server, WH_KEY_ALGO_MLKEM, pub,
+                                                pubSz);
+        }
+        wc_MlKemKey_Free(key);
+    }
+    (void)wh_Server_KeystoreEvictKey(server, _ServerKeyId(server));
+    return ret;
+}
+#endif /* WH_TEST_EXPORT_MLKEM */
 
 int whTest_KeyExportPublicDma(whServerContext* server)
 {
@@ -212,7 +298,8 @@ int whTest_KeyExportPublicDma(whServerContext* server)
         ret = _CacheEccKey(server, pubDer, &pubDerSz);
     }
     if (ret == 0) {
-        ret = _whTest_ExportPublicDmaDirect(server, pubDer, pubDerSz);
+        ret = _whTest_ExportPublicDmaDirect(server, WH_KEY_ALGO_ECC, pubDer,
+                                            pubDerSz);
     }
     if (ret == 0) {
         ret = _whTest_ExportPublicDmaNullAddr(server);
@@ -225,8 +312,27 @@ int whTest_KeyExportPublicDma(whServerContext* server)
         ret = _whTest_ExportPublicDmaCbFails(server,
                                              WH_DMA_OPER_CLIENT_WRITE_POST);
     }
-
     (void)wh_Server_KeystoreEvictKey(server, _ServerKeyId(server));
+
+#if defined(WH_TEST_EXPORT_MLDSA) || defined(WH_TEST_EXPORT_MLKEM)
+    if (ret == 0) {
+        WC_RNG rng[1];
+
+        ret = wc_InitRng(rng);
+        if (ret == 0) {
+#ifdef WH_TEST_EXPORT_MLDSA
+            ret = _whTest_ExportPublicDmaMlDsa(server, rng);
+#endif
+#ifdef WH_TEST_EXPORT_MLKEM
+            if (ret == 0) {
+                ret = _whTest_ExportPublicDmaMlKem(server, rng);
+            }
+#endif
+            (void)wc_FreeRng(rng);
+        }
+    }
+#endif /* WH_TEST_EXPORT_MLDSA || WH_TEST_EXPORT_MLKEM */
+
     (void)wh_Server_DmaRegisterCb(server, savedCb);
     (void)wh_Server_DmaRegisterAllowList(server, savedList);
     return ret;
